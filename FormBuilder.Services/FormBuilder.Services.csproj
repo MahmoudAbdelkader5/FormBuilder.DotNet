@@ -17,7 +17,7 @@
     <PackageReference Include="Microsoft.Extensions.Localization.Abstractions" Version="9.0.0" />
     <PackageReference Include="Microsoft.Extensions.Http" Version="9.0.0" />
     <PackageReference Include="MailKit" Version="4.14.1" />
-    <PackageReference Include="DocuSign.eSign" Version="3.0.0-rc" />
+    <PackageReference Include="DocuSign.eSign.dll" Version="8.6.0" />
   </ItemGroup>
 
   <ItemGroup>

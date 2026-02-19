@@ -246,9 +246,9 @@
               "target": "Package",
               "version": "[12.0.1, )"
             },
-            "DocuSign.eSign": {
+            "DocuSign.eSign.dll": {
               "target": "Package",
-              "version": "[3.0.0-rc, )"
+              "version": "[8.6.0, )"
             },
             "FluentValidation": {
               "target": "Package",

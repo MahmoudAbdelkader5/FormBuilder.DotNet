@@ -2,7 +2,6 @@ using DocuSign.eSign.Client;
 using DocuSign.eSign.Client.Auth;
 using FormBuilder.Core.DTOS.FormBuilder;
 using FormBuilder.Domain.Interfaces.Services;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using System.Net;
@@ -15,32 +14,17 @@ namespace FormBuilder.Services.Services.FormBuilder
     {
         private readonly ILogger<DocuSignAuthService> _logger;
         private readonly IConfiguration _configuration;
-        private readonly IHttpContextAccessor _httpContextAccessor;
 
         public DocuSignAuthService(
             ILogger<DocuSignAuthService> logger,
-            IConfiguration configuration,
-            IHttpContextAccessor httpContextAccessor)
+            IConfiguration configuration)
         {
             _logger = logger;
             _configuration = configuration;
-            _httpContextAccessor = httpContextAccessor;
         }
 
         public async Task<string> GetAccessTokenAsync()
         {
-            // Preferred for Authorization Code flow: token provided by frontend per request.
-            var requestAccessToken = NormalizeAccessToken(GetRequestAccessToken());
-            if (!string.IsNullOrWhiteSpace(requestAccessToken))
-                return requestAccessToken;
-
-            if (IsInteractiveSigningRequest())
-            {
-                throw new InvalidOperationException(
-                    "DocuSign access token is missing for interactive signing. " +
-                    "Please connect with DocuSign first from login page, then retry Sign now.");
-            }
-
             var authServer = GetRequiredSetting("DS_AUTH_SERVER", "DocuSign:OAuthBaseUrl", "DocuSign:OAuthBasePath", "DocuSign:AuthServer");
             var integrationKey = GetRequiredSetting("DS_INTEGRATION_KEY", "DocuSign:IntegratorKey", "DocuSign:ClientId");
             var userId = GetRequiredSetting("DS_USER_ID", "DocuSign:UserId");
@@ -51,28 +35,29 @@ namespace FormBuilder.Services.Services.FormBuilder
             if (!File.Exists(privateKeyPath))
                 throw new FileNotFoundException($"DocuSign private key file not found at '{privateKeyPath}'.");
 
-            var privateKey = await File.ReadAllTextAsync(privateKeyPath);
-            privateKey = NormalizePrivateKey(privateKey);
-
+            var privateKeyBytes = await File.ReadAllBytesAsync(privateKeyPath);
             var apiClient = new ApiClient();
             try
             {
-                var response = apiClient.ConfigureJwtAuthorizationFlowByKey(
+                apiClient.SetOAuthBasePath(oauthBasePath);
+                var response = apiClient.RequestJWTUserToken(
                     integrationKey,
                     userId,
                     oauthBasePath,
-                    privateKey,
-                    1,
+                    privateKeyBytes,
+                    3600,
                     new List<string> { "signature", "impersonation" });
 
-                var accessToken = response?.access_token;
+                var accessToken = NormalizeAccessToken(response?.access_token);
                 if (string.IsNullOrWhiteSpace(accessToken))
                 {
+                    var oauthErrorDetails = ExtractOAuthErrorDetails(response);
                     var consentHint = BuildConsentHint(oauthBasePath, integrationKey, redirectUri);
                     throw new InvalidOperationException(
                         "DocuSign JWT authorization returned an empty access token. " +
                         "Verify DS_USER_ID, DS_INTEGRATION_KEY, private key pairing, and user consent. " +
                         $"Auth server: '{oauthBasePath}', User ID: '{userId}', Integration Key: '{integrationKey}'. " +
+                        $"{oauthErrorDetails} " +
                         consentHint);
                 }
 
@@ -145,7 +130,12 @@ namespace FormBuilder.Services.Services.FormBuilder
                         $"DocuSign user info request failed (HTTP {(int)response.StatusCode}). Verify token and account access.");
                 }
 
-                var (accountId, baseUri) = ParseAccountFromUserInfoJson(responseBody);
+                var preferredAccountId = GetOptionalSetting("DS_ACCOUNT_ID", "DocuSign:AccountId");
+                var authServer = GetOptionalSetting("DS_AUTH_SERVER", "DocuSign:OAuthBaseUrl")
+                                 ?? GetOptionalSetting("DS_AUTH_SERVER", "DocuSign:OAuthBasePath")
+                                 ?? GetOptionalSetting("DS_AUTH_SERVER", "DocuSign:AuthServer")
+                                 ?? "account-d.docusign.com";
+                var (accountId, baseUri) = ParseAccountFromUserInfoJson(responseBody, preferredAccountId, authServer);
                 if (string.IsNullOrWhiteSpace(accountId) || string.IsNullOrWhiteSpace(baseUri))
                     throw new InvalidOperationException("Unable to resolve DocuSign account info from user info endpoint.");
 
@@ -247,22 +237,6 @@ namespace FormBuilder.Services.Services.FormBuilder
             return value?.Trim();
         }
 
-        private string? GetRequestAccessToken()
-        {
-            var headers = _httpContextAccessor.HttpContext?.Request?.Headers;
-            if (headers == null)
-                return null;
-
-            if (headers.TryGetValue("X-DocuSign-Access-Token", out var values))
-            {
-                var token = values.FirstOrDefault()?.Trim();
-                if (!string.IsNullOrWhiteSpace(token))
-                    return token;
-            }
-
-            return null;
-        }
-
         private static string? NormalizeAccessToken(string? token)
         {
             if (string.IsNullOrWhiteSpace(token))
@@ -282,6 +256,30 @@ namespace FormBuilder.Services.Services.FormBuilder
             return int.TryParse(code, out var parsedCode) ? parsedCode : 0;
         }
 
+        private static string ExtractOAuthErrorDetails(object? tokenResponse)
+        {
+            if (tokenResponse == null)
+                return string.Empty;
+
+            try
+            {
+                var type = tokenResponse.GetType();
+                var error = type.GetProperty("error")?.GetValue(tokenResponse)?.ToString()
+                            ?? type.GetProperty("Error")?.GetValue(tokenResponse)?.ToString();
+                var description = type.GetProperty("error_description")?.GetValue(tokenResponse)?.ToString()
+                                  ?? type.GetProperty("ErrorDescription")?.GetValue(tokenResponse)?.ToString();
+
+                if (string.IsNullOrWhiteSpace(error) && string.IsNullOrWhiteSpace(description))
+                    return string.Empty;
+
+                return $"OAuth error: '{error ?? "unknown"}'. Description: '{description ?? "n/a"}'.";
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
         private string BuildUserInfoEndpoint()
         {
             var authServer = GetOptionalSetting("DS_AUTH_SERVER", "DocuSign:OAuthBaseUrl")
@@ -293,7 +291,10 @@ namespace FormBuilder.Services.Services.FormBuilder
             return $"https://{normalizedAuthServer}/oauth/userinfo";
         }
 
-        private static (string? accountId, string? baseUri) ParseAccountFromUserInfoJson(string json)
+        private static (string? accountId, string? baseUri) ParseAccountFromUserInfoJson(
+            string json,
+            string? preferredAccountId = null,
+            string? authServer = null)
         {
             using var document = JsonDocument.Parse(json);
             if (!document.RootElement.TryGetProperty("accounts", out var accountsElement) ||
@@ -302,25 +303,45 @@ namespace FormBuilder.Services.Services.FormBuilder
                 return (null, null);
             }
 
-            JsonElement? selected = null;
-            foreach (var account in accountsElement.EnumerateArray())
-            {
-                if (selected == null)
-                    selected = account;
-
-                if (TryGetBooleanLikeProperty(account, "is_default", out var isDefault) && isDefault)
+            var accounts = accountsElement
+                .EnumerateArray()
+                .Select(a => new
                 {
-                    selected = account;
-                    break;
-                }
-            }
+                    AccountId = TryGetStringProperty(a, "account_id"),
+                    BaseUri = TryGetStringProperty(a, "base_uri"),
+                    IsDefault = TryGetBooleanLikeProperty(a, "is_default", out var isDefault) && isDefault
+                })
+                .Where(a => !string.IsNullOrWhiteSpace(a.AccountId) && !string.IsNullOrWhiteSpace(a.BaseUri))
+                .ToList();
 
-            if (selected == null)
+            if (accounts.Count == 0)
                 return (null, null);
 
-            var accountId = TryGetStringProperty(selected.Value, "account_id");
-            var baseUri = TryGetStringProperty(selected.Value, "base_uri");
-            return (accountId, baseUri);
+            if (!string.IsNullOrWhiteSpace(preferredAccountId))
+            {
+                var preferred = preferredAccountId.Trim();
+                var preferredMatch = accounts.FirstOrDefault(a =>
+                    string.Equals(a.AccountId, preferred, StringComparison.OrdinalIgnoreCase));
+                if (preferredMatch != null)
+                    return (preferredMatch.AccountId, preferredMatch.BaseUri);
+            }
+
+            // When using Demo OAuth host, force selecting a Demo account if available.
+            if (!string.IsNullOrWhiteSpace(authServer) &&
+                NormalizeOAuthBasePath(authServer).Contains("account-d.", StringComparison.OrdinalIgnoreCase))
+            {
+                var demoMatch = accounts.FirstOrDefault(a =>
+                    a.BaseUri != null &&
+                    a.BaseUri.Contains("demo.docusign.net", StringComparison.OrdinalIgnoreCase));
+                if (demoMatch != null)
+                    return (demoMatch.AccountId, demoMatch.BaseUri);
+            }
+
+            var defaultMatch = accounts.FirstOrDefault(a => a.IsDefault);
+            if (defaultMatch != null)
+                return (defaultMatch.AccountId, defaultMatch.BaseUri);
+
+            return (accounts[0].AccountId, accounts[0].BaseUri);
         }
 
         private static bool TryGetBooleanLikeProperty(JsonElement element, string propertyName, out bool value)
@@ -367,14 +388,5 @@ namespace FormBuilder.Services.Services.FormBuilder
             };
         }
 
-        private bool IsInteractiveSigningRequest()
-        {
-            var path = _httpContextAccessor.HttpContext?.Request?.Path.Value;
-            if (string.IsNullOrWhiteSpace(path))
-                return false;
-
-            var normalized = path.Trim().ToLowerInvariant();
-            return normalized.Contains("/submissions/") && normalized.Contains("/signing-url");
-        }
     }
 }

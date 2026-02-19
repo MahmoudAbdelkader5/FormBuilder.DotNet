@@ -23,7 +23,7 @@ namespace FormBuilder.Services.Services.FormBuilder
             var accessToken = await _authService.GetAccessTokenAsync();
             var account = await _authService.GetAccountInfoAsync(accessToken);
             var apiClient = CreateBaseClient(accessToken, account.BaseUri);
-            var envelopesApi = new EnvelopesApi(apiClient.Configuration);
+            var envelopesApi = new EnvelopesApi(apiClient);
 
             var envelopeDefinition = new EnvelopeDefinition
             {
@@ -82,7 +82,7 @@ namespace FormBuilder.Services.Services.FormBuilder
             var accessToken = await _authService.GetAccessTokenAsync();
             var account = await _authService.GetAccountInfoAsync(accessToken);
             var apiClient = CreateBaseClient(accessToken, account.BaseUri);
-            var envelopesApi = new EnvelopesApi(apiClient.Configuration);
+            var envelopesApi = new EnvelopesApi(apiClient);
 
             var viewRequest = new RecipientViewRequest
             {
@@ -100,11 +100,15 @@ namespace FormBuilder.Services.Services.FormBuilder
             return view.Url;
         }
 
-        private static ApiClient CreateBaseClient(string accessToken, string baseUri)
+        private static DocuSignClient CreateBaseClient(string accessToken, string baseUri)
         {
-            var apiClient = new ApiClient();
-            apiClient.SetBasePath($"{baseUri}/restapi");
-            apiClient.Configuration.DefaultHeader["Authorization"] = $"Bearer {accessToken}";
+            var normalizedAccessToken = accessToken?.Trim() ?? string.Empty;
+            const string bearerPrefix = "Bearer ";
+            if (normalizedAccessToken.StartsWith(bearerPrefix, StringComparison.OrdinalIgnoreCase))
+                normalizedAccessToken = normalizedAccessToken[bearerPrefix.Length..].Trim();
+
+            var apiClient = new DocuSignClient($"{baseUri}/restapi");
+            apiClient.Configuration.DefaultHeader["Authorization"] = $"Bearer {normalizedAccessToken}";
             return apiClient;
         }
 

@@ -303,8 +303,6 @@ D:\trioapps\FormBuilderApiProject\frombuilderApiProject\bin\Debug\net9.0\Microso
 D:\trioapps\FormBuilderApiProject\frombuilderApiProject\bin\Debug\net9.0\MimeKit.dll
 D:\trioapps\FormBuilderApiProject\frombuilderApiProject\bin\Debug\net9.0\Mono.TextTemplating.dll
 D:\trioapps\FormBuilderApiProject\frombuilderApiProject\bin\Debug\net9.0\Newtonsoft.Json.dll
-D:\trioapps\FormBuilderApiProject\frombuilderApiProject\bin\Debug\net9.0\BouncyCastle.Crypto.dll
-D:\trioapps\FormBuilderApiProject\frombuilderApiProject\bin\Debug\net9.0\RestSharp.dll
 D:\trioapps\FormBuilderApiProject\frombuilderApiProject\bin\Debug\net9.0\Swashbuckle.AspNetCore.Swagger.dll
 D:\trioapps\FormBuilderApiProject\frombuilderApiProject\bin\Debug\net9.0\Swashbuckle.AspNetCore.SwaggerGen.dll
 D:\trioapps\FormBuilderApiProject\frombuilderApiProject\bin\Debug\net9.0\Swashbuckle.AspNetCore.SwaggerUI.dll
@@ -454,10 +452,10 @@ D:\trioapps\FormBuilderApiProject\frombuilderApiProject\obj\Debug\net9.0\staticw
 D:\trioapps\FormBuilderApiProject\frombuilderApiProject\obj\Debug\net9.0\staticwebassets.build.json.cache
 D:\trioapps\FormBuilderApiProject\frombuilderApiProject\obj\Debug\net9.0\staticwebassets.development.json
 D:\trioapps\FormBuilderApiProject\frombuilderApiProject\obj\Debug\net9.0\staticwebassets.build.endpoints.json
-D:\trioapps\FormBuilderApiProject\frombuilderApiProject\obj\Debug\net9.0\staticwebassets.upToDateCheck.txt
 D:\trioapps\FormBuilderApiProject\frombuilderApiProject\obj\Debug\net9.0\FormBuil.6FE58BCE.Up2Date
 D:\trioapps\FormBuilderApiProject\frombuilderApiProject\obj\Debug\net9.0\FormBuilder.ApiProject.dll
 D:\trioapps\FormBuilderApiProject\frombuilderApiProject\obj\Debug\net9.0\refint\FormBuilder.ApiProject.dll
 D:\trioapps\FormBuilderApiProject\frombuilderApiProject\obj\Debug\net9.0\FormBuilder.ApiProject.pdb
 D:\trioapps\FormBuilderApiProject\frombuilderApiProject\obj\Debug\net9.0\FormBuilder.ApiProject.genruntimeconfig.cache
 D:\trioapps\FormBuilderApiProject\frombuilderApiProject\obj\Debug\net9.0\ref\FormBuilder.ApiProject.dll
+D:\trioapps\FormBuilderApiProject\frombuilderApiProject\obj\Debug\net9.0\staticwebassets.upToDateCheck.txt

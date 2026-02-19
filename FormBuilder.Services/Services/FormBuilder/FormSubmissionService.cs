@@ -18,6 +18,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using FormBuilder.Services.Services.FormBuilder;
@@ -41,6 +42,7 @@ namespace FormBuilder.Services
         private readonly IFormRuleEvaluationService? _ruleEvaluationService;
         private readonly AkhmanageItContext _identityContext;
         private readonly ISubmitSignatureFlowService _submitSignatureFlowService;
+        private readonly IConfiguration _configuration;
 
         public FormSubmissionsService(
             IunitOfwork unitOfWork, 
@@ -57,6 +59,7 @@ namespace FormBuilder.Services
             IServiceScopeFactory scopeFactory,
             AkhmanageItContext identityContext,
             ISubmitSignatureFlowService submitSignatureFlowService,
+            IConfiguration configuration,
             ILogger<FormSubmissionsService>? logger = null,
             IFormRuleEvaluationService? ruleEvaluationService = null) : base(unitOfWork, mapper)
         {
@@ -73,6 +76,7 @@ namespace FormBuilder.Services
             _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
             _identityContext = identityContext ?? throw new ArgumentNullException(nameof(identityContext));
             _submitSignatureFlowService = submitSignatureFlowService ?? throw new ArgumentNullException(nameof(submitSignatureFlowService));
+            _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
             _logger = logger;
             _ruleEvaluationService = ruleEvaluationService;
         }
@@ -1524,17 +1528,39 @@ namespace FormBuilder.Services
             await _unitOfWork.CompleteAsyn();
         }
 
-        private static string BuildRecipientReturnUrl(int submissionId)
+        private string BuildRecipientReturnUrl(int submissionId)
         {
-            var appBaseUrl = Environment.GetEnvironmentVariable("APP_BASE_URL");
-            var redirectUri = Environment.GetEnvironmentVariable("DS_REDIRECT_URI");
-            var baseUrl = !string.IsNullOrWhiteSpace(appBaseUrl) ? appBaseUrl : redirectUri;
+            var explicitReturnUrl = Environment.GetEnvironmentVariable("DS_RECIPIENT_RETURN_URL")
+                                   ?? _configuration["DocuSign:RecipientReturnUrl"];
+            if (!string.IsNullOrWhiteSpace(explicitReturnUrl))
+            {
+                var normalized = explicitReturnUrl.Trim();
+                var separator = normalized.Contains('?') ? "&" : "?";
+                return $"{normalized}{separator}submissionId={submissionId}";
+            }
+
+            var appBaseUrl = Environment.GetEnvironmentVariable("APP_BASE_URL")
+                             ?? _configuration["App:BaseUrl"];
+            var redirectUri = Environment.GetEnvironmentVariable("DS_REDIRECT_URI")
+                              ?? _configuration["DocuSign:RedirectUri"];
+            var baseUrl = !string.IsNullOrWhiteSpace(appBaseUrl) ? appBaseUrl : ExtractOrigin(redirectUri);
             if (string.IsNullOrWhiteSpace(baseUrl))
             {
                 return $"https://localhost/signature/return?submissionId={submissionId}";
             }
 
             return $"{baseUrl.TrimEnd('/')}/signature/return?submissionId={submissionId}";
+        }
+
+        private static string? ExtractOrigin(string? uri)
+        {
+            if (string.IsNullOrWhiteSpace(uri))
+                return null;
+
+            if (!Uri.TryCreate(uri, UriKind.Absolute, out var parsed))
+                return uri;
+
+            return $"{parsed.Scheme}://{parsed.Authority}";
         }
 
         private async Task<(string Email, string Name, string ClientUserId)> ResolveSignerAsync(string submitterFromRequest, string? submitterFromEntity)
